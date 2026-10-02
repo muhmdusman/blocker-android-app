@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Only window-state changes (which app or window came to the front).
-  canRetrieveWindowContent="false": the service cannot read any text on screen.
+  typeWindowStateChanged: which app or window came to the front (all apps).
+  typeWindowContentChanged: used only for browsers, Settings and the package installer
+  (see Screen.kt). Events from other apps are dropped right away.
+  canRetrieveWindowContent + flagReportViewIds: read a browser's address bar by view ID and
+  find Focus Blocker's own uninstall dialog and Settings pages.
+  flagRetrieveInteractiveWindows: read the app's window, not the block screen on top of it.
   notificationTimeout="0": no throttling, so an app switch is never merged away.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-  android:accessibilityEventTypes="typeWindowStateChanged"
+  android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
   android:accessibilityFeedbackType="feedbackGeneric"
-  android:accessibilityFlags="flagDefault"
-  android:canRetrieveWindowContent="false"
+  android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows"
+  android:canRetrieveWindowContent="true"
   android:description="@string/blocker_service_description"
   android:notificationTimeout="0" />
