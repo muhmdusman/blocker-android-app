@@ -34,8 +34,9 @@ import android.widget.Toast
 import java.security.SecureRandom
 
 /**
- * The typing challenge. Opened from the block screen ("Unlock", unlocks the app for
- * 10 minutes) or from the app list (removes the app from the block list).
+ * The typing challenge for one rule (an app, site, keyword or [Rules.GUARD], see [Rules]).
+ * Opened from the block screen ("Unlock", unlocks the rule for 10 minutes) or from the
+ * lists in the app (removes the rule).
  *
  * Success: type all 120 characters within 90 seconds.
  * Failure: time runs out, "Give up", or leaving the screen. Failure starts the cooldown.
@@ -53,12 +54,12 @@ class ChallengeActivity : Activity() {
     private const val ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 
     private const val ONE_AT_A_TIME = "Type one character at a time."
-    private const val EXTRA_PACKAGE = "packageName"
+    private const val EXTRA_KEY = "ruleKey"
     private const val EXTRA_MODE = "mode"
 
-    fun start(context: Context, packageName: String, mode: String) {
+    fun start(context: Context, key: String, mode: String) {
       val intent = Intent(context, ChallengeActivity::class.java)
-        .putExtra(EXTRA_PACKAGE, packageName)
+        .putExtra(EXTRA_KEY, key)
         .putExtra(EXTRA_MODE, mode)
       if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       context.startActivity(intent)
@@ -79,7 +80,7 @@ class ChallengeActivity : Activity() {
   // Set once the result (success or failure) has been handled.
   private var done = false
 
-  private lateinit var targetPackage: String
+  private lateinit var ruleKey: String
   private lateinit var challengeMode: String
   private lateinit var timerView: TextView
   private lateinit var codeView: TextView
@@ -136,14 +137,17 @@ class ChallengeActivity : Activity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
 
-    val pkg = intent.getStringExtra(EXTRA_PACKAGE)
+    val key = intent.getStringExtra(EXTRA_KEY)
     val mode = intent.getStringExtra(EXTRA_MODE)?.takeIf { it == MODE_UNLOCK || it == MODE_REMOVE }
-    if (pkg.isNullOrEmpty() || mode == null) {
+    // Only existing rules, and the guard can only be unlocked (it ends with the last rule).
+    if (key.isNullOrEmpty() || mode == null || !Rules.exists(this, key) ||
+      (key == Rules.GUARD && mode == MODE_REMOVE)
+    ) {
       done = true
       finish()
       return
     }
-    targetPackage = pkg
+    ruleKey = key
     challengeMode = mode
 
     val cooldown = Rules.cooldownRemaining(this)
@@ -181,15 +185,18 @@ class ChallengeActivity : Activity() {
     if (done) return
     done = true
     handler.removeCallbacks(tick)
-    val name = appLabel(targetPackage)
+    val name = Rules.describe(this, ruleKey)
     if (challengeMode == MODE_REMOVE) {
-      Rules.setBlocked(this, targetPackage, false)
-      toast("$name is no longer blocked.")
+      Rules.remove(this, ruleKey)
+      toast("No longer blocked: $name")
     } else {
-      Rules.unlock(this, targetPackage)
-      toast("$name is unlocked for 10 minutes.")
-      packageManager.getLaunchIntentForPackage(targetPackage)?.let {
-        startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      Rules.unlock(this, ruleKey)
+      toast("Unlocked for 10 minutes: $name")
+      // An app is reopened. For a site, keyword or Settings page, finishing returns to it.
+      if (Rules.isApp(ruleKey)) {
+        packageManager.getLaunchIntentForPackage(ruleKey)?.let {
+          startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
       }
     }
     finish()
@@ -247,7 +254,7 @@ class ChallengeActivity : Activity() {
     }
 
     val verb = if (challengeMode == MODE_REMOVE) "Unblock" else "Unlock"
-    add(label("$verb ${appLabel(targetPackage)}", 26f, Palette.text, bold = true), 0)
+    add(label("$verb ${Rules.describe(this, ruleKey)}", 26f, Palette.text, bold = true), 0)
     add(
       label(
         "Type the characters below exactly, one at a time. Leaving this screen counts as a " +
