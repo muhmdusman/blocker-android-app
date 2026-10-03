@@ -12,29 +12,48 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 
 /**
- * Watches which app is in the foreground and covers blocked apps with [BlockOverlay].
+ * Watches which app is in the foreground and covers blocked apps, sites and keywords with
+ * [BlockOverlay].
  *
- * Only window-state events are requested and window content access is off
- * (see res/xml/blocker_service_config.xml), so this service never sees screen text.
- * It reads only the package and class name of the window that changed. Nothing is logged.
+ * For every app it only uses the package and class name of the window that changed.
+ * Screen content is read only for the apps in [Screen]: the address bar of supported
+ * browsers, and the package installer and Settings to protect Focus Blocker itself.
+ * Nothing is stored or logged.
  */
 class BlockerService : AccessibilityService() {
   companion object {
-    // Re-check at least this often while an unlocked app is open, so the block
+    // Re-check at least this often while an unlocked rule matches, so the block
     // returns on time even after the device slept (Handler delays pause in deep sleep).
     private const val RECHECK_MS = 15_000L
+
+    // Content changes come many times a second. Read the screen at most this often.
+    private const val SCAN_DELAY_MS = 300L
   }
 
   private val handler = Handler(Looper.getMainLooper())
   private val activityCache = HashMap<String, Boolean>()
   private var protectedPackages: Set<String> = emptySet()
   private var foregroundPackage: String? = null
+  private var appName = ""
   private var overlay: BlockOverlay? = null
   private var receiverRegistered = false
 
+  // Site, keyword or guard rules that matched the last readable screen of the foreground
+  // app. Kept while the screen can't be read (for example a full-screen video).
+  private var screenMatches: List<String> = emptyList()
+  private var scanPending = false
+
   private val recheck = Runnable { evaluate() }
+
+  private val scan = Runnable {
+    scanPending = false
+    scanScreen()
+    evaluate()
+  }
 
   private val screenReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
@@ -49,6 +68,7 @@ class BlockerService : AccessibilityService() {
   override fun onServiceConnected() {
     super.onServiceConnected()
     protectedPackages = Rules.protectedPackages(this)
+    appName = appLabel(packageName)
     overlay = BlockOverlay(this, onGoHome = ::goHome, onUnlock = ::startUnlockChallenge)
 
     val filter = IntentFilter().apply {
@@ -64,24 +84,19 @@ class BlockerService : AccessibilityService() {
   }
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-    if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+    if (event == null) return
     val pkg = event.packageName?.toString() ?: return
-    val cls = event.className?.toString() ?: return
-
-    // Activities mark a real app switch. Other windows (keyboard, dialogs, notification
-    // shade, this service's own overlay) are ignored, except windows of a locked app.
-    val isOwnPackage = pkg == packageName
-    if (isActivity(pkg, cls) || (!isOwnPackage && isLocked(pkg))) {
-      if (pkg != foregroundPackage) protectedPackages = Rules.protectedPackages(this)
-      foregroundPackage = pkg
-      evaluate()
+    when (event.eventType) {
+      AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> onWindowChanged(pkg, event.className?.toString())
+      AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ->
+        if (pkg == foregroundPackage && Screen.isWatched(pkg)) scheduleScan()
     }
   }
 
   override fun onInterrupt() {}
 
   override fun onDestroy() {
-    handler.removeCallbacks(recheck)
+    handler.removeCallbacksAndMessages(null)
     overlay?.hide()
     overlay = null
     if (receiverRegistered) {
@@ -89,6 +104,71 @@ class BlockerService : AccessibilityService() {
       receiverRegistered = false
     }
     super.onDestroy()
+  }
+
+  private fun onWindowChanged(pkg: String, cls: String?) {
+    // Activities mark a real app switch. Other windows (keyboard, notification shade, this
+    // service's own overlay) are ignored, except windows of a locked app or a watched app.
+    val watched = Screen.isWatched(pkg)
+    val isOwnPackage = pkg == packageName
+    val isSwitch = (cls != null && isActivity(pkg, cls)) ||
+      watched ||
+      (!isOwnPackage && isAppLocked(pkg))
+    if (!isSwitch) return
+
+    if (pkg != foregroundPackage) {
+      protectedPackages = Rules.protectedPackages(this)
+      screenMatches = emptyList()
+    }
+    foregroundPackage = pkg
+    if (watched) {
+      scanScreen()
+      // The new window's content is often not ready yet; read it again shortly.
+      scheduleScan()
+    }
+    evaluate()
+  }
+
+  private fun scheduleScan() {
+    if (scanPending) return
+    scanPending = true
+    handler.postDelayed(scan, SCAN_DELAY_MS)
+  }
+
+  /** Updates [screenMatches] for the foreground app. Leaves it as is if nothing is readable. */
+  private fun scanScreen() {
+    val pkg = foregroundPackage ?: return
+    if (!Screen.isWatched(pkg)) {
+      screenMatches = emptyList()
+      return
+    }
+    val roots = appRoots(pkg)
+    if (roots.isEmpty()) return
+    screenMatches = when {
+      Screen.isBrowser(pkg) -> {
+        val address = Screen.addressText(roots, pkg) ?: return
+        Rules.matchAddress(this, address)
+      }
+      !Rules.hasAnyRule(this) -> emptyList()
+      Screen.isProtectedPage(roots, pkg, appName) -> listOf(Rules.GUARD)
+      else -> emptyList()
+    }
+  }
+
+  // The root views of the app's own windows. The overlay is a separate window type, so it is
+  // never read here even while it covers the app.
+  private fun appRoots(pkg: String): List<AccessibilityNodeInfo> {
+    val roots = try {
+      windows
+        .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        .mapNotNull { it.root }
+        .filter { it.packageName?.toString() == pkg }
+    } catch (e: RuntimeException) {
+      emptyList()
+    }
+    if (roots.isNotEmpty()) return roots
+    val active = rootInActiveWindow ?: return emptyList()
+    return if (active.packageName?.toString() == pkg) listOf(active) else emptyList()
   }
 
   /** Shows or hides the block screen for the current foreground app. */
@@ -100,19 +180,25 @@ class BlockerService : AccessibilityService() {
       overlay?.hide()
       return
     }
-    if (isLocked(pkg)) {
-      overlay?.show(pkg)
+
+    val keys = mutableListOf<String>()
+    if (pkg !in protectedPackages && pkg in Rules.blockedPackages(this)) keys.add(pkg)
+    keys.addAll(screenMatches)
+
+    val locked = keys.firstOrNull { Rules.isLocked(this, it) }
+    if (locked != null) {
+      overlay?.show(locked)
       return
     }
     overlay?.hide()
-    // A blocked app that is unlocked right now: block it again when the unlock ends.
-    if (pkg in Rules.blockedPackages(this)) {
-      val remaining = Rules.unlockedUntil(this, pkg) - System.currentTimeMillis()
-      if (remaining > 0) handler.postDelayed(recheck, minOf(remaining + 100L, RECHECK_MS))
-    }
+
+    // Rules that match but are unlocked right now: block again when the unlock ends.
+    val now = System.currentTimeMillis()
+    val remaining = keys.map { Rules.unlockedUntil(this, it) - now }.filter { it > 0 }.minOrNull()
+    if (remaining != null) handler.postDelayed(recheck, minOf(remaining + 100L, RECHECK_MS))
   }
 
-  private fun isLocked(pkg: String) = Rules.isLocked(this, pkg, protectedPackages)
+  private fun isAppLocked(pkg: String) = pkg !in protectedPackages && Rules.isLocked(this, pkg)
 
   private fun isActivity(pkg: String, cls: String): Boolean =
     activityCache.getOrPut("$pkg/$cls") {
@@ -124,14 +210,25 @@ class BlockerService : AccessibilityService() {
       }
     }
 
+  // Forget the current app, so screen reads that arrive before the next app's window
+  // event can't show the block screen again over the launcher or the challenge.
+  private fun leaveForegroundApp() {
+    handler.removeCallbacks(scan)
+    scanPending = false
+    foregroundPackage = null
+    screenMatches = emptyList()
+  }
+
   private fun goHome() {
+    leaveForegroundApp()
     overlay?.hide()
     performGlobalAction(GLOBAL_ACTION_HOME)
   }
 
-  private fun startUnlockChallenge(pkg: String) {
+  private fun startUnlockChallenge(key: String) {
     // Start first, then hide, so the blocked app is not usable in between.
-    ChallengeActivity.start(this, pkg, ChallengeActivity.MODE_UNLOCK)
+    ChallengeActivity.start(this, key, ChallengeActivity.MODE_UNLOCK)
+    leaveForegroundApp()
     overlay?.hide()
   }
 }
