@@ -3,6 +3,7 @@ package expo.modules.blocker
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -21,7 +22,7 @@ import android.widget.TextView
 internal class BlockOverlay(
   private val service: AccessibilityService,
   private val onGoHome: () -> Unit,
-  private val onUnlock: (packageName: String) -> Unit
+  private val onUnlock: (key: String) -> Unit
 ) {
   // Must come from the service itself: its WindowManager carries the token
   // that TYPE_ACCESSIBILITY_OVERLAY windows need.
@@ -29,8 +30,11 @@ internal class BlockOverlay(
   private val handler = Handler(Looper.getMainLooper())
 
   private var root: View? = null
-  private var blockedPackage: String? = null
-  private lateinit var titleView: TextView
+  private var blockedKey: String? = null
+  private lateinit var kindView: TextView
+  private lateinit var nameView: TextView
+  private lateinit var quoteView: TextView
+  private lateinit var authorView: TextView
   private lateinit var unlockButton: TextView
 
   private val tick = object : Runnable {
@@ -39,8 +43,9 @@ internal class BlockOverlay(
     }
   }
 
-  fun show(packageName: String) {
-    blockedPackage = packageName
+  /** Shows the block screen for a rule key. Calling it again for the same rule does nothing. */
+  fun show(key: String) {
+    if (root != null && key == blockedKey) return
     if (root == null) {
       val view = build()
       try {
@@ -51,7 +56,13 @@ internal class BlockOverlay(
         return
       }
     }
-    titleView.text = "${service.appLabel(packageName)} is blocked"
+    blockedKey = key
+    kindView.text = Rules.kind(key)
+    nameView.text = Rules.describe(service, key)
+    val quote = Quotes.random()
+    quoteView.text = "\u201C${quote.text}\u201D"
+    authorView.text = quote.author?.let { "\u2014 $it" } ?: ""
+    authorView.visibility = if (quote.author == null) View.GONE else View.VISIBLE
     handler.removeCallbacks(tick)
     handler.post(tick)
   }
@@ -60,7 +71,7 @@ internal class BlockOverlay(
     handler.removeCallbacks(tick)
     val view = root ?: return
     root = null
-    blockedPackage = null
+    blockedKey = null
     try {
       windowManager.removeView(view)
     } catch (e: RuntimeException) {
@@ -91,20 +102,35 @@ internal class BlockOverlay(
       params.topMargin = service.dp(topMarginDp)
       column.addView(view, params)
     }
+    fun centered(view: TextView) = view.apply { gravity = Gravity.CENTER }
 
-    titleView = service.label("", 28f, Palette.text, bold = true).apply { gravity = Gravity.CENTER }
-    add(titleView, 0)
+    add(centered(service.label("This page has been blocked by you", 28f, Palette.text, bold = true)), 0)
+
+    kindView = centered(service.label("", 15f, Palette.textSecondary))
+    add(kindView, 16)
+    nameView = centered(service.label("", 20f, Palette.accent, bold = true))
+    add(nameView, 4)
+
+    val quoteCard = LinearLayout(service).apply {
+      orientation = LinearLayout.VERTICAL
+      background = service.rounded(Palette.surface)
+      setPadding(service.dp(20), service.dp(20), service.dp(20), service.dp(20))
+    }
+    quoteView = service.label("", 18f, Palette.text).apply {
+      setTypeface(typeface, Typeface.ITALIC)
+    }
+    authorView = service.label("", 15f, Palette.textSecondary).apply { setPadding(0, service.dp(8), 0, 0) }
+    quoteCard.addView(quoteView)
+    quoteCard.addView(authorView)
+    add(quoteCard, 32)
+
     add(
-      service.label(
-        "You chose to block this app. Unlocking it takes a 90-second typing challenge.",
-        17f,
-        Palette.textSecondary
-      ).apply { gravity = Gravity.CENTER },
-      16
+      centered(service.label("Unlocking takes a 90-second typing challenge.", 15f, Palette.textSecondary)),
+      32
     )
-    add(service.button("Go home", primary = true) { onGoHome() }, 48)
+    add(service.button("Go home", primary = true) { onGoHome() }, 16)
     unlockButton = service.button("Unlock", primary = false) {
-      blockedPackage?.let(onUnlock)
+      blockedKey?.let(onUnlock)
     }
     add(unlockButton, 12)
 
