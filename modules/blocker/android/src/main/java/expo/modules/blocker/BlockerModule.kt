@@ -8,7 +8,10 @@ import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
-/** The bridge React Native calls. All rules live in [Rules]; this only reads and forwards. */
+/**
+ * The bridge React Native calls. All rules live in [Rules]; this only reads and forwards.
+ * Rule keys never cross the bridge: JS passes a package name, domain or keyword.
+ */
 class BlockerModule : Module() {
   private val context: Context
     get() = requireNotNull(appContext.reactContext) { "React context is not available" }
@@ -53,19 +56,41 @@ class BlockerModule : Module() {
       allowed
     }
 
-    // Unblocking always goes through the challenge, which removes the app on success.
-    AsyncFunction("requestUnblock") { packageName: String ->
-      val cooldown = Rules.cooldownRemaining(context)
-      if (cooldown > 0L) {
-        return@AsyncFunction mapOf<String, Any>("started" to false, "cooldownMs" to cooldown)
-      }
-      ChallengeActivity.start(
-        appContext.currentActivity ?: context,
-        packageName,
-        ChallengeActivity.MODE_REMOVE
+    Function("getRules") {
+      mapOf<String, Any>(
+        "sites" to Rules.blockedSites(context).sorted(),
+        "keywords" to Rules.blockedKeywords(context).sorted()
       )
-      mapOf<String, Any>("started" to true, "cooldownMs" to 0L)
+    }
+
+    // Adding never needs the challenge. They return the stored value, or null if invalid.
+    Function("addSite") { input: String ->
+      Rules.addSite(context, input)
+    }
+
+    Function("addKeyword") { input: String ->
+      Rules.addKeyword(context, input)
+    }
+
+    // Removing always goes through the challenge, which removes the rule on success.
+    AsyncFunction("requestUnblock") { packageName: String ->
+      requestRemoval(packageName)
     }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("requestRemoveSite") { domain: String ->
+      requestRemoval(Rules.siteKey(domain))
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("requestRemoveKeyword") { keyword: String ->
+      requestRemoval(Rules.keywordKey(keyword))
+    }.runOnQueue(Queues.MAIN)
+  }
+
+  private fun requestRemoval(key: String): Map<String, Any> {
+    val cooldown = Rules.cooldownRemaining(context)
+    if (cooldown > 0L) return mapOf("started" to false, "cooldownMs" to cooldown)
+    ChallengeActivity.start(appContext.currentActivity ?: context, key, ChallengeActivity.MODE_REMOVE)
+    return mapOf("started" to true, "cooldownMs" to 0L)
   }
 
   private fun isServiceEnabled(context: Context): Boolean {
