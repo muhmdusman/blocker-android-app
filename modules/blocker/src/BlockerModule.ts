@@ -6,6 +6,13 @@ export type AppInfo = {
   blocked: boolean;
 };
 
+export type BlockRules = {
+  /** Blocked domains, for example "youtube.com". Subdomains are blocked too. */
+  sites: string[];
+  /** Blocked keywords, lowercase. They match anywhere in a browser's address. */
+  keywords: string[];
+};
+
 export type UnblockRequest = {
   /** True when the challenge screen was opened. */
   started: boolean;
@@ -18,10 +25,17 @@ declare class BlockerModule extends NativeModule<{}> {
   openAccessibilitySettings(): Promise<void>;
   /** Launchable apps, sorted by name. Settings, dialer, launcher and this app are left out. */
   getApps(): Promise<AppInfo[]>;
+  getRules(): BlockRules;
   /** Blocks right away. Returns false for apps that can never be blocked. */
   blockApp(packageName: string): boolean;
-  /** Opens the typing challenge. The app is removed from the list only if it succeeds. */
+  /** Blocks right away. Returns the stored domain, or null if the input is not a domain. */
+  addSite(input: string): string | null;
+  /** Blocks right away. Returns the stored keyword, or null if it has fewer than 3 characters. */
+  addKeyword(input: string): string | null;
+  /** Opens the typing challenge. The rule is removed only if it succeeds. */
   requestUnblock(packageName: string): Promise<UnblockRequest>;
+  requestRemoveSite(domain: string): Promise<UnblockRequest>;
+  requestRemoveKeyword(keyword: string): Promise<UnblockRequest>;
 }
 
 export default requireNativeModule<BlockerModule>('Blocker');
