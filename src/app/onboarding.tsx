@@ -17,9 +17,10 @@ export default function Onboarding() {
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>Turn on Focus Blocker</Text>
         <Text style={styles.body}>
-          Focus Blocker uses an accessibility service to notice when you open an app you blocked,
-          and covers it with a block screen. It only checks which app is open. It cannot read
-          what is on the screen, and it does not log or send anything.
+          Focus Blocker uses an accessibility service to notice when you open an app, site or
+          keyword you blocked, and covers it with a block screen. It checks which app is open
+          and reads only the address bar of supported browsers and Focus Blocker’s own
+          uninstall and Settings pages. It does not store, log or send anything it reads.
         </Text>
 
         <View style={styles.status}>
