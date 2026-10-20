@@ -1,17 +1,20 @@
 # Architecture
-
 ## Folders
-
 ```
 app.json                  Expo config: name, package, scheme, dark UI, blocked permissions
 eas.json                  EAS Build profiles (development and preview, both APK)
 src/
   app/                    Expo Router screens
     _layout.tsx           Stack without headers, light status bar
-    index.tsx             Home: app list with block toggles
+    index.tsx             Home: Apps / Sites / Keywords tabs
     onboarding.tsx        Service status and the button to Accessibility settings
-  components/Button.tsx   The only shared component
+  components/
+    Button.tsx            Large button
+    Tabs.tsx              The Apps / Sites / Keywords switcher
+    AppList.tsx           App list with block toggles
+    RuleList.tsx          Site or keyword list with an input to add one
   hooks/useOnActive.ts    Re-run a check when the app returns to the foreground
+  utils/challenge.ts      "Unblock X?" confirmation and m:ss formatting
   theme/colors.ts         The only colour file
 modules/blocker/          Local Expo module (Android only)
   index.ts                JS entry
@@ -23,86 +26,104 @@ modules/blocker/          Local Expo module (Android only)
     res/values/strings.xml               Service name and description
     java/expo/modules/blocker/
       BlockerModule.kt    Functions React Native calls
-      Rules.kt            SharedPreferences: block list, unlock times, cooldown, protected apps
-      BlockerService.kt   Accessibility service: detects the foreground app, shows the overlay
-      BlockOverlay.kt     Full-screen block screen (Go home / Unlock)
+      Rules.kt            SharedPreferences: block lists, unlock times, cooldown, protected apps
+      Screen.kt           What is read from the screen: browser address bars, protected pages
+      BlockerService.kt   Accessibility service: detects what is in front, shows the overlay
+      BlockOverlay.kt     Full-screen block screen (quote, Go home / Unlock)
+      Quotes.kt           Quotes for the block screen
       ChallengeActivity.kt  The 120-character typing challenge
       Ui.kt               Colours (same as colors.ts) and small view helpers
 docs/                     These documents
 ```
-
 The `android/` folder is not in git. EAS generates it with `expo prebuild` on every build,
 and Gradle merges the module's `AndroidManifest.xml` into the app. No config plugin is needed.
-
 ## Where the logic lives
-
 All blocking logic is Kotlin and doesn't depend on React Native. Once the service is on,
 blocking works with the app closed, and in a development build it works without the laptop.
-
 ```
 React Native screens ──calls──▶ BlockerModule ──reads/writes──▶ Rules (SharedPreferences)
                                      │                               ▲
                                      └─opens──▶ ChallengeActivity ───┤
                                                                       │
 Android ──window events──▶ BlockerService ──reads─────────────────────┘
-                               │
+                               │    └─reads address bar / page──▶ Screen
                                └─shows──▶ BlockOverlay ──Unlock──▶ ChallengeActivity
 ```
-
 ### React Native → Kotlin
-
 `modules/blocker/src/BlockerModule.ts` calls `requireNativeModule('Blocker')`. The native
 side is `BlockerModule.kt`:
-
 | JS call | Kotlin does |
 | --- | --- |
 | `isServiceEnabled()` | Reads `Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES` |
 | `openAccessibilitySettings()` | Starts `Settings.ACTION_ACCESSIBILITY_SETTINGS` |
 | `getApps()` | Lists launcher activities, drops protected apps, adds `blocked` |
+| `getRules()` | Returns `{ sites, keywords }`, sorted |
 | `blockApp(pkg)` | Adds the package to the block list (refuses protected apps) |
-| `requestUnblock(pkg)` | Returns the cooldown if one is running, otherwise opens `ChallengeActivity` in "remove" mode |
-
+| `addSite(input)` | Stores the domain of the input (`https://www.YouTube.com/x` → `youtube.com`), or returns null |
+| `addKeyword(input)` | Stores the keyword in lowercase (3 to 100 characters), or returns null |
+| `requestUnblock(pkg)`, `requestRemoveSite(domain)`, `requestRemoveKeyword(word)` | Return the cooldown if one is running, otherwise open `ChallengeActivity` in "remove" mode |
 ### Kotlin → React Native
-
 There are no events. When the challenge screen or Settings closes, the React Native activity
-resumes, `AppState` becomes `active`, and `useOnActive` reloads the status and the list.
-
+resumes, `AppState` becomes `active`, and `useOnActive` reloads the status and the lists.
+## Rule keys
+Every rule has one key, used for its unlock time and passed to the challenge:
+| Rule | Key |
+| --- | --- |
+| App | its package name, for example `com.instagram.android` |
+| Site | `site:` + domain, for example `site:youtube.com` |
+| Keyword | `keyword:` + keyword, for example `keyword:shorts` |
+| Protection | `guard`. It is on while any other rule exists and can't be removed by itself. |
 ## How blocking works
-
-1. `BlockerService` receives only `TYPE_WINDOW_STATE_CHANGED` events. It can't read window
-   content (`canRetrieveWindowContent="false"`) and logs nothing.
+1. `BlockerService` receives `TYPE_WINDOW_STATE_CHANGED` and `TYPE_WINDOW_CONTENT_CHANGED`
+   events. It logs nothing.
 2. An event counts as an app switch when its class name is a real activity of that package,
-   or when the package is a locked app. Keyboard, dialogs, notification shade and the
-   service's own overlay are ignored.
-3. If the foreground app is locked, `BlockOverlay` adds a `TYPE_ACCESSIBILITY_OVERLAY` window
-   that covers the whole screen and takes all touches. Accessibility overlays don't need the
-   "display over other apps" permission.
-4. **Go home** hides the overlay and runs the Home global action.
-5. **Unlock** opens `ChallengeActivity`. The challenge is a normal activity because the
-   keyboard is drawn below accessibility overlays, so typing into the overlay itself would not
-   work.
-6. On success the app is unlocked for 10 minutes and reopened. The service re-checks at least
-   every 15 seconds while an unlocked app is open, so the block returns on time even if it is
-   still open, including after the phone slept.
-7. The overlay is hidden when the screen turns off and while the lock screen shows, and comes
+   when the package is a locked app, or when the package is one of the apps in `Screen.kt`
+   (browsers, Settings, package installer). Keyboard, notification shade and the service's
+   own overlay are ignored.
+3. For a blocked app, nothing on screen is read. The package name is enough.
+4. For the apps in `Screen.kt`, the service reads the screen right away and then at most every
+   300 ms while the content changes. It reads only the app's own windows
+   (`getWindows()`, `TYPE_APPLICATION`), never the block screen on top.
+   - **Browsers**: the address bar, found by view ID (Chrome, Brave, Edge, Samsung Internet,
+     Firefox, DuckDuckGo, Opera). A site matches the domain and its subdomains. A keyword
+     matches anywhere in the address after `+` and `%20` are turned into spaces, so a web
+     search for the word matches too.
+   - **Package installer**: a dialog that shows "Focus Blocker" (uninstall or update).
+   - **Settings**: a page that shows "Focus Blocker" and one of "Use Focus Blocker",
+     "Force stop", "Uninstall", "Clear storage" or "Clear cache". That is the app's App info,
+     storage and Accessibility pages. Pages that only list the app stay open. The match uses
+     English text.
+   When the screen can't be read (for example a full-screen video hides the address bar), the
+   last result is kept.
+5. If a matching rule is locked, `BlockOverlay` adds a `TYPE_ACCESSIBILITY_OVERLAY` window
+   that covers the whole screen and takes all touches. It shows "This page has been blocked by
+   you", what was blocked and a random quote. Accessibility overlays don't need the "display
+   over other apps" permission.
+6. **Go home** hides the overlay and runs the Home global action.
+7. **Unlock** opens `ChallengeActivity` for that rule. The challenge is a normal activity
+   because the keyboard is drawn below accessibility overlays, so typing into the overlay
+   itself would not work. Both buttons first make the service forget the current app, so a
+   screen read that arrives before the next window event can't show the overlay again.
+8. On success the rule is unlocked for 10 minutes. An app is reopened. For a site, keyword or
+   Settings page, closing the challenge returns to it. The service re-checks at least every
+   15 seconds while an unlocked rule matches, so the block returns on time, including after
+   the phone slept.
+9. The overlay is hidden when the screen turns off and while the lock screen shows, and comes
    back after you unlock the phone.
-
 ## Rules (SharedPreferences `focus_blocker_rules`)
-
 | Key | Value |
 | --- | --- |
 | `blocked_packages` | String set of blocked package names |
-| `unlock_until:<package>` | Wall-clock time (ms) until which that app is unlocked |
+| `blocked_sites` | String set of blocked domains |
+| `blocked_keywords` | String set of blocked keywords (lowercase) |
+| `unlock_until:<rule key>` | Wall-clock time (ms) until which that rule is unlocked |
 | `cooldown_until` | Wall-clock time (ms) until which no challenge can start |
-
 The cooldown is global: one failed challenge blocks all challenges for 5 minutes.
-
-Protected apps are never shown in the list and never blocked: this app, `com.android.settings`,
-`com.android.systemui`, every app that handles the Home intent (launchers) and every app
-that handles the Dial intent, plus the default dialer.
-
+Protected apps are never shown in the list and never blocked as a whole app: this app,
+`com.android.settings`, `com.android.systemui`, every app that handles the Home intent
+(launchers) and every app that handles the Dial intent, plus the default dialer. Only
+Focus Blocker's own Settings pages are covered, by the `guard` rule.
 ## The challenge
-
 - 120 random characters from `abcdefghjkmnpqrstuvwxyz23456789` (no `0 o 1 l i`), from
   `SecureRandom`.
 - 90 seconds, measured with `SystemClock.elapsedRealtime()`.
@@ -116,8 +137,7 @@ that handles the Dial intent, plus the default dialer.
   screen off). Without the last rule you could back out before the timer ends and skip the
   cooldown.
 - Rotation doesn't restart the timer (`configChanges` in the manifest).
-
+- It only starts for a rule that exists. The `guard` rule can be unlocked but not removed.
 ## Colours
-
 `src/theme/colors.ts` and `Palette` in `Ui.kt` hold the same seven values. Change both
 together.
