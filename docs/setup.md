@@ -84,3 +84,10 @@ Wi-Fi. Over USB you can use `adb reverse tcp:8081 tcp:8081` instead.
 
 If Android stops the service (for example after a crash or a force stop), turn it on again in
 the same place.
+
+## 6. Installing an update while blocks are set
+
+While anything is blocked, the package installer's dialog for Focus Blocker is covered by the
+block screen, the same as the uninstall dialog. To install a new APK on the phone, tap
+**Unlock** on the block screen and pass the challenge. That opens Focus Blocker's protected
+pages for 10 minutes. `adb install -r` from the laptop is not affected.
