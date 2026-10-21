@@ -21,7 +21,16 @@ There are no automated tests. Test by hand on the Pixel 7a with this checklist.
       return.
 - [ ] Failing keeps it blocked. Trying again within 5 minutes shows the remaining cooldown.
 
+### Sites and keywords tabs
+- [ ] The Sites tab accepts `youtube.com`, `https://www.YouTube.com/watch?v=1` (stored as
+      `youtube.com`) and rejects `youtube` and `how to cook`.
+- [ ] The Keywords tab rejects words shorter than 3 characters and stores the rest in lowercase.
+- [ ] Adding is instant and the header counts update.
+- [ ] Tapping a site or keyword asks for confirmation, then opens the challenge. Succeeding
+      removes it; failing keeps it and starts the cooldown.
 ### Block screen
+- [ ] It says "This page has been blocked by you", what is blocked (app name, site or keyword)
+      and a quote. The quote doesn't change while the screen stays up.
 - [ ] Opening a blocked app from the launcher shows the full-screen block screen at once.
 - [ ] Opening it from Recents, a notification or a link also shows the block screen.
 - [ ] Nothing behind the block screen reacts to taps.
@@ -31,9 +40,31 @@ There are no automated tests. Test by hand on the Pixel 7a with this checklist.
 - [ ] Turning the screen off and on shows the lock screen normally, not the block screen.
       After unlocking the phone, the block screen is back.
 - [ ] During a cooldown the button shows "Unlock in m:ss" and counts down, and it is disabled.
-- [ ] Unblocked apps, Settings and the dialer are never covered.
+- [ ] Unblocked apps, the dialer and Settings (apart from Focus Blocker's own pages) are
+      never covered.
 - [ ] It all keeps working after swiping Focus Blocker away from Recents.
 
+### Sites and keywords in browsers
+Test in Chrome first, then in any other browser you use.
+- [ ] With `youtube.com` blocked, opening youtube.com and m.youtube.com shows the block screen.
+      `notyoutube.com` does not.
+- [ ] Following a link to a blocked site from another site, or opening one from another app
+      (Chrome Custom Tab), shows the block screen.
+- [ ] With the keyword `shorts` blocked, a Google search for "shorts" and a page with
+      "shorts" in its address show the block screen.
+- [ ] Unlock on a site or keyword returns to the browser and the page stays usable for 10
+      minutes, then the block screen comes back.
+- [ ] Browsing other sites shows no block screen and doesn't feel slower.
+### Protection of Focus Blocker
+With at least one app, site or keyword blocked:
+- [ ] Long-press Focus Blocker > Uninstall (or drag it to Uninstall): the block screen covers
+      the dialog.
+- [ ] Settings > Apps > Focus Blocker (App info), and its Storage page, show the block screen.
+- [ ] Settings > Accessibility > Focus Blocker shows the block screen.
+- [ ] Settings > Apps (the list) and Settings > Accessibility (the list) stay open, and so does
+      the App info page of any other app.
+- [ ] Unlock there and pass the challenge: these pages stay open for 10 minutes.
+- [ ] With nothing blocked, all of these pages stay open.
 ### Challenge
 - [ ] The code is 120 characters with no `0 o 1 l i`.
 - [ ] The timer starts at 1:30, turns red in the last 15 seconds, and fails at 0:00.
@@ -77,15 +108,25 @@ adb install -r path/to/focus-blocker.apk
 adb uninstall com.personal.focusblocker
 ```
 
-To reset the block list and cooldown during testing, clear the app's storage in
-**Settings > Apps > Focus Blocker > Storage > Clear storage**. Then check that the service is
+To reset the block lists and cooldown during testing, clear the app's storage in
+**Settings > Apps > Focus Blocker > Storage > Clear storage** (while anything is blocked,
+pass the challenge there first), or run `adb shell pm clear com.personal.focusblocker`.
+Then check that the service is
 still on (`dumpsys accessibility` above) and turn it on again if it isn't.
 
 ## Known limits of this version
 
 - Audio from a blocked app (for example a video) can keep playing under the block screen until
   you tap **Go home**.
-- Changing the phone's clock changes unlock and cooldown times. Turning the service off,
-  force-stopping or uninstalling the app also removes the block. Tamper protection is on the
-  roadmap.
+- Changing the phone's clock changes unlock and cooldown times.
+- Safe mode, `adb uninstall` and a factory reset still remove the block. This is on purpose:
+  you can't lock yourself out for good.
+- The protected Settings pages are matched by English text. With the phone in another
+  language, only the uninstall dialog is protected.
+- Sites and keywords only work in the browsers listed in `Screen.kt`. A browser update can
+  change its address-bar view ID. Firefox in particular may not work. Any other browser can
+  be blocked as an app.
+- Keywords only match the address, not the page text. If a browser shows only the domain in
+  the address bar, keyword matching in that browser only catches the domain.
+- The block screen appears up to about 0.3 seconds after a page loads.
 - An incoming call or the screen turning off during a challenge counts as leaving it.
