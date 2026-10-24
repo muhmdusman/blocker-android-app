@@ -35,6 +35,12 @@ iOS, no other users. Expo (React Native, TypeScript) app with a local Kotlin Exp
 ## Stack (installed versions)
 - Expo SDK 58 (`expo ~58.1.5`), React Native 0.88.2, React 19.3.0, TypeScript ~6.0.3
 - expo-router ~58.1.2 (routes in `src/app`), expo-dev-client ~58.0.23, expo-system-ui
+- `react-native-worklets` 0.13.3, `react-native-reanimated` 4.7.1 and
+  `react-native-gesture-handler` ~3.3.0 are direct dependencies on purpose. expo-router lists
+  them as optional peers, so npm installed the newest versions (worklets 0.15.0), and the first
+  EAS build failed compiling expo-modules-core's worklets C++ ("Define
+  WORKLETS_STABLE_API_TARGET"). Keep them at the versions in
+  `node_modules/expo/bundledNativeModules.json` (use `npx expo install`).
 - `react-dom` is pinned to 19.3.0 on purpose. Without it a clean `npm ci` fails on a peer
   conflict with expo-router's web dependencies. Don't remove it.
 - Android: minSdk 24, targetSdk 36, compileSdk 37, Kotlin 2.2.0
@@ -124,6 +130,8 @@ Block screen title: "This page has been blocked by you" (owner's wording).
 - The module's own manifest is enough, so there is no config plugin. Package visibility comes
   from `<queries>` (LAUNCHER, HOME, DIAL, DIAL tel:). No QUERY_ALL_PACKAGES.
 - `app.json` removes SYSTEM_ALERT_WINDOW and the storage permissions via `blockedPermissions`.
+- `android.allowBackup: false` (owner's choice): rules never leave the phone, not even to
+  Google backup. Takes effect from the next EAS build.
 - `eas.json`: `development` (dev client, APK) and `preview` (standalone APK),
   `appVersionSource: local`.
 
@@ -154,8 +162,11 @@ AsyncFunction, runOnQueue, Queues, appContext.reactContext/currentActivity), the
   graph, on top of the template's two December commits).
 - Version 2 adds site and keyword blocking, the new block screen with quotes, and the
   `guard` protection. Pushed (with the owner's permission) as 22 commits dated 1-22 Oct
-  2026, filling the empty days 1, 2, 3, 5, 6, 16, 19, 20, 21, 22. Still-empty October days:
-  24-28.
+  2026, filling the empty days 1, 2, 3, 5, 6, 16, 19, 20, 21, 22. The version pins, the EAS
+  project ID and `allowBackup: false` are 3 commits dated 24 Oct. Still-empty October days:
+  25-28.
+- The first EAS development build failed (worklets 0.15.0, see Stack). After pinning the
+  versions, the development build worked and is installed on the Pixel. Owner is testing it.
 - Checks passed for version 2: tsc, expo-doctor 20/20, JS bundle export, kotlinc 2.2.0 compile
   against android-37 with Expo DSL stubs (0 errors, 1 deprecation warning that was already
   there), every new Android API checked as available on API 24, `Rules.hostOf` run on the
