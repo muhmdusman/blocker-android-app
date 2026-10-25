@@ -43,6 +43,18 @@ internal object Screen {
     return null
   }
 
+  /**
+   * True for the Settings pages that can turn the family DNS filter off: the Private DNS
+   * dialog (its "Private DNS provider hostname" option) and the network settings reset.
+   * The Network & internet page itself only shows "Private DNS" as a row and stays open.
+   */
+  fun isDnsPage(roots: List<AccessibilityNodeInfo>, pkg: String): Boolean {
+    if (pkg != SETTINGS) return false
+    fun has(text: String) = roots.any { it.findAccessibilityNodeInfosByText(text).isNotEmpty() }
+    return has("Private DNS provider hostname") ||
+      (has("Reset settings") && has("network settings"))
+  }
+
   /** True for Focus Blocker's uninstall dialog and its App info and Accessibility pages. */
   fun isProtectedPage(roots: List<AccessibilityNodeInfo>, pkg: String, appName: String): Boolean {
     fun has(text: String) = roots.any { it.findAccessibilityNodeInfosByText(text).isNotEmpty() }

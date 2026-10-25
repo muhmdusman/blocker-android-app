@@ -21,7 +21,8 @@ import android.view.accessibility.AccessibilityWindowInfo
  *
  * For every app it only uses the package and class name of the window that changed.
  * Screen content is read only for the apps in [Screen]: the address bar of supported
- * browsers, and the package installer and Settings to protect Focus Blocker itself.
+ * browsers, and the package installer and Settings to protect Focus Blocker itself and the
+ * Private DNS setting of the adult filter.
  * Nothing is stored or logged.
  */
 class BlockerService : AccessibilityService() {
@@ -207,8 +208,16 @@ class BlockerService : AccessibilityService() {
         Rules.matchAddress(this, address)
       }
       !Rules.hasAnyRule(this) -> emptyList()
-      Screen.isProtectedPage(roots, pkg, appName) -> listOf(Rules.GUARD)
-      else -> emptyList()
+      else -> buildList {
+        if (Screen.isProtectedPage(roots, pkg, appName)) add(Rules.GUARD)
+        // Cover the Private DNS dialog only once the family filter is set, so it can be set up.
+        if (Rules.adultFilterOn(this@BlockerService) &&
+          Screen.isDnsPage(roots, pkg) &&
+          Rules.familyDnsActive(this@BlockerService)
+        ) {
+          add(Rules.ADULT)
+        }
+      }
     }
   }
 
