@@ -92,7 +92,7 @@ internal class BlockOverlay(
 
   /** The launcher icon for an app rule, or null for sites, keywords, the guard or a missing app. */
   private fun appIcon(key: String): Drawable? {
-    if (key == Rules.GUARD || key.startsWith(Rules.SITE) || key.startsWith(Rules.KEYWORD)) return null
+    if (!Rules.isApp(key)) return null
     return try {
       service.packageManager.getApplicationIcon(key)
     } catch (e: PackageManager.NameNotFoundException) {
@@ -101,6 +101,8 @@ internal class BlockOverlay(
   }
 
   private fun reason(key: String): String = when {
+    key == Rules.ADULT ->
+      "You turned on the adult content filter. It blocks adult sites and searches in supported browsers, and keeps the Private DNS filter from being changed."
     key == Rules.GUARD ->
       "You set this up. Focus Blocker covers its own settings while anything else is blocked, so it can't be switched off in a weak moment."
     key.startsWith(Rules.SITE) ->

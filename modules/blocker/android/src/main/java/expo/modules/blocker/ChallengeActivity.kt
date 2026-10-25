@@ -253,8 +253,12 @@ class ChallengeActivity : Activity() {
       column.addView(view, params)
     }
 
-    val verb = if (challengeMode == MODE_REMOVE) "Unblock" else "Unlock"
-    add(label("$verb ${Rules.describe(this, ruleKey)}", 26f, Palette.text, bold = true), 0)
+    val title = when {
+      ruleKey == Rules.ADULT && challengeMode == MODE_REMOVE -> "Turn off the adult filter"
+      challengeMode == MODE_REMOVE -> "Unblock ${Rules.describe(this, ruleKey)}"
+      else -> "Unlock ${Rules.describe(this, ruleKey)}"
+    }
+    add(label(title, 26f, Palette.text, bold = true), 0)
     add(
       label(
         "Type the characters below exactly, one at a time. Leaving this screen counts as a " +
