@@ -3,7 +3,9 @@ package expo.modules.blocker
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.net.ConnectivityManager
 import android.net.Uri
+import android.os.Build
 import android.telecom.TelecomManager
 
 /**
@@ -15,6 +17,8 @@ import android.telecom.TelecomManager
  * - an app: its package name (package names never contain ':')
  * - a site: "site:" + domain, for example "site:youtube.com"
  * - a keyword: "keyword:" + lowercase keyword
+ * - [ADULT]: the adult content filter (built-in list in [AdultContent], plus covering the
+ *   Private DNS dialog while Private DNS is set to Cloudflare for Families)
  * - [GUARD]: Focus Blocker's own uninstall dialog and Settings pages. It is on while any
  *   other rule exists, so removing every rule is the only way to turn it off for good.
  */
@@ -22,6 +26,7 @@ internal object Rules {
   const val UNLOCK_MS = 10 * 60 * 1000L
   const val COOLDOWN_MS = 5 * 60 * 1000L
   const val GUARD = "guard"
+  const val ADULT = "adult"
   const val MIN_KEYWORD_LENGTH = 3
 
   const val SITE = "site:"
@@ -31,6 +36,7 @@ internal object Rules {
   private const val KEY_BLOCKED = "blocked_packages"
   private const val KEY_SITES = "blocked_sites"
   private const val KEY_KEYWORDS = "blocked_keywords"
+  private const val KEY_ADULT = "adult_filter"
   private const val KEY_COOLDOWN_UNTIL = "cooldown_until"
   private const val UNLOCK_PREFIX = "unlock_until:"
 
@@ -102,6 +108,35 @@ internal object Rules {
     return keyword
   }
 
+  // Adult content filter
+
+  fun adultFilterOn(context: Context): Boolean = prefs(context).getBoolean(KEY_ADULT, false)
+
+  private fun setAdultFilter(context: Context, on: Boolean) {
+    prefs(context).edit().putBoolean(KEY_ADULT, on).remove(UNLOCK_PREFIX + ADULT).apply()
+  }
+
+  fun enableAdultFilter(context: Context) = setAdultFilter(context, true)
+
+  /**
+   * The Private DNS hostname Android is using right now, or null when Private DNS is off,
+   * automatic, or there is no network. Needs Android 9 (API 28).
+   */
+  fun privateDnsHost(context: Context): String? {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return null
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      return try {
+        val network = cm.activeNetwork ?: return null
+        cm.getLinkProperties(network)?.privateDnsServerName?.lowercase()
+      } catch (e: RuntimeException) {
+        null
+      }
+    }
+    return null
+  }
+
+  fun familyDnsActive(context: Context): Boolean = privateDnsHost(context) == AdultContent.FAMILY_DNS
+
   // All rules
 
   /** Keys of the site and keyword rules that match a browser's address-bar text. */
@@ -118,16 +153,19 @@ internal object Rules {
     for (keyword in blockedKeywords(context)) {
       if (decoded.contains(keyword)) result.add(keywordKey(keyword))
     }
+    if (adultFilterOn(context) && AdultContent.matches(host, decoded)) result.add(ADULT)
     return result
   }
 
   fun hasAnyRule(context: Context): Boolean =
     blockedPackages(context).isNotEmpty() ||
       blockedSites(context).isNotEmpty() ||
-      blockedKeywords(context).isNotEmpty()
+      blockedKeywords(context).isNotEmpty() ||
+      adultFilterOn(context)
 
   fun exists(context: Context, key: String): Boolean = when {
     key == GUARD -> hasAnyRule(context)
+    key == ADULT -> adultFilterOn(context)
     key.startsWith(SITE) -> key.removePrefix(SITE) in blockedSites(context)
     key.startsWith(KEYWORD) -> key.removePrefix(KEYWORD) in blockedKeywords(context)
     else -> key in blockedPackages(context)
@@ -137,17 +175,19 @@ internal object Rules {
   fun remove(context: Context, key: String) {
     when {
       key == GUARD -> return
+      key == ADULT -> setAdultFilter(context, false)
       key.startsWith(SITE) -> update(context, KEY_SITES, key.removePrefix(SITE), false, key)
       key.startsWith(KEYWORD) -> update(context, KEY_KEYWORDS, key.removePrefix(KEYWORD), false, key)
       else -> setBlocked(context, key, false)
     }
   }
 
-  fun isApp(key: String) = key != GUARD && ':' !in key
+  fun isApp(key: String) = key != GUARD && key != ADULT && ':' !in key
 
   /** A short name for the block screen and the challenge. */
   fun describe(context: Context, key: String): String = when {
     key == GUARD -> "Focus Blocker settings"
+    key == ADULT -> "Adult content"
     key.startsWith(SITE) -> key.removePrefix(SITE)
     key.startsWith(KEYWORD) -> "\u201C${key.removePrefix(KEYWORD)}\u201D"
     else -> context.appLabel(key)
@@ -156,6 +196,7 @@ internal object Rules {
   /** What kind of rule it is, for the block screen. */
   fun kind(key: String): String = when {
     key == GUARD -> "Protected while anything is blocked"
+    key == ADULT -> "Adult content filter"
     key.startsWith(SITE) -> "Blocked site"
     key.startsWith(KEYWORD) -> "Blocked keyword"
     else -> "Blocked app"
