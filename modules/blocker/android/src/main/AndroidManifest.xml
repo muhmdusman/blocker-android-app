@@ -1,5 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+  <!-- Normal permission (no prompt). Only used to read which Private DNS hostname is active
+       for the adult filter. The app makes no network calls. -->
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
   <!-- Package visibility (Android 11+): see launchable apps, launchers and dialers.
        No QUERY_ALL_PACKAGES needed. -->
   <queries>

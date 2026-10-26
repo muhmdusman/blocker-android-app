@@ -3,6 +3,7 @@ package expo.modules.blocker
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
@@ -24,13 +25,7 @@ class BlockerModule : Module() {
     }
 
     AsyncFunction("openAccessibilitySettings") {
-      val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-      val activity = appContext.currentActivity
-      if (activity != null) {
-        activity.startActivity(intent)
-      } else {
-        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-      }
+      startSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }.runOnQueue(Queues.MAIN)
 
     // Launchable apps, without the ones that can never be blocked.
@@ -59,9 +54,33 @@ class BlockerModule : Module() {
     Function("getRules") {
       mapOf<String, Any>(
         "sites" to Rules.blockedSites(context).sorted(),
-        "keywords" to Rules.blockedKeywords(context).sorted()
+        "keywords" to Rules.blockedKeywords(context).sorted(),
+        "adult" to Rules.adultFilterOn(context)
       )
     }
+
+    // The Private DNS hostname in use ("" when off or unknown), checked when JS asks.
+    Function("getPrivateDns") {
+      val host = Rules.privateDnsHost(context) ?: ""
+      mapOf<String, Any>(
+        "hostname" to host,
+        "familyFilter" to (host == AdultContent.FAMILY_DNS),
+        "supported" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+      )
+    }
+
+    // Network & internet, where Private DNS is set.
+    AsyncFunction("openNetworkSettings") {
+      startSettings(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+    }.runOnQueue(Queues.MAIN)
+
+    Function("enableAdultFilter") {
+      Rules.enableAdultFilter(context)
+    }
+
+    AsyncFunction("requestDisableAdultFilter") {
+      requestRemoval(Rules.ADULT)
+    }.runOnQueue(Queues.MAIN)
 
     // Adding never needs the challenge. They return the stored value, or null if invalid.
     Function("addSite") { input: String ->
@@ -84,6 +103,15 @@ class BlockerModule : Module() {
     AsyncFunction("requestRemoveKeyword") { keyword: String ->
       requestRemoval(Rules.keywordKey(keyword))
     }.runOnQueue(Queues.MAIN)
+  }
+
+  private fun startSettings(intent: Intent) {
+    val activity = appContext.currentActivity
+    if (activity != null) {
+      activity.startActivity(intent)
+    } else {
+      context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
   }
 
   private fun requestRemoval(key: String): Map<String, Any> {
