@@ -9,11 +9,15 @@ export function formatRemaining(ms: number) {
 
 /**
  * Asks before opening the typing challenge that removes a rule.
- * The lists refresh when the app comes back to the foreground after the challenge.
+ * The screens refresh when the app comes back to the foreground after the challenge.
  */
-export function askToRemove(name: string, start: () => Promise<UnblockRequest>) {
+export function askToRemove(
+  name: string,
+  start: () => Promise<UnblockRequest>,
+  title = `Unblock ${name}?`,
+) {
   Alert.alert(
-    `Unblock ${name}?`,
+    title,
     'You will need to type 120 characters within 90 seconds. Leaving the challenge counts as a failed attempt and starts a 5-minute cooldown.',
     [
       { text: 'Cancel', style: 'cancel' },
