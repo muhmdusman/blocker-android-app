@@ -10,7 +10,8 @@ Block the short-video part of an app (Instagram Reels, YouTube Shorts) but keep 
 - On a match: press Back (`GLOBAL_ACTION_BACK`) or show the block screen.
 - Must never log or store what it reads.
 ## Websites in any browser
-Sites and keywords are only checked in the browsers listed in `Screen.kt`. A local VPN with
+Sites and keywords are only checked in the browsers listed in `Screen.kt`. The adult filter's
+Private DNS covers adult sites everywhere, but not the user's own sites. A local VPN with
 DNS filtering would work in every browser, but it's more code and uses the phone's only VPN
 slot.
 ## More tamper protection

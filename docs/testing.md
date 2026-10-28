@@ -64,6 +64,20 @@ Test in Chrome first, then in any other browser you use.
 - [ ] Unlock on a site or keyword returns to the browser and the page stays usable for 10
       minutes, then the block screen comes back.
 - [ ] Browsing other sites shows no block screen and doesn't feel slower.
+### Adult content filter
+- [ ] Blocking tab: turning on "Block adult content" asks first, then turns on at once.
+- [ ] Turning it off asks, then opens the challenge ("Turn off the adult filter").
+- [ ] In Chrome, pornhub.com, a `.xxx` site and a Google search for "free sex video" show the
+      block screen with "Adult content". Wikipedia "Sussex" and a search for "data analysis"
+      don't.
+- [ ] With the filter on and Private DNS not set, the steps and "Open network settings" show.
+      Follow them; coming back shows "Private DNS filter is on".
+- [ ] With Private DNS set: opening the Private DNS dialog shows the block screen. Network &
+      internet itself stays open, and so does Wi-Fi.
+- [ ] Settings > System > Reset options > Reset Wi-Fi, mobile & Bluetooth: the confirmation
+      page shows the block screen. (The page text is not verified; note if it isn't covered.)
+- [ ] An adult site opened in a non-browser app (for example a link inside another app) is
+      blocked by Private DNS (the page fails to load).
 ### Protection of Focus Blocker
 With at least one app, site or keyword blocked:
 - [ ] Long-press Focus Blocker > Uninstall (or drag it to Uninstall): the block screen covers
@@ -139,3 +153,6 @@ still on (`dumpsys accessibility` above) and turn it on again if it isn't.
   the address bar, keyword matching in that browser only catches the domain.
 - The block screen appears up to about 0.3 seconds after a page loads.
 - An incoming call or the screen turning off during a challenge counts as leaving it.
+- The adult filter's Private DNS can be bypassed by a VPN app, or by Chrome's "Use secure DNS"
+  set to a custom provider. Block VPN apps as apps if that matters. The built-in word list
+  only checks browser addresses, not page text or images.
