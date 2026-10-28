@@ -27,8 +27,8 @@ iOS, no other users. Expo (React Native, TypeScript) app with a local Kotlin Exp
   are covered (the `guard` rule), and only while some other rule exists.
 - No backend, analytics or network calls. Never log or store screen text or typed input.
   Screen content is read only for the apps in `Screen.kt`.
-- Not built yet, don't add unless asked: Reels/Shorts, device admin, clock-change protection
-  (see `docs/roadmap.md`).
+- Not built yet, don't add unless asked: Reels/Shorts, clock-change protection (see
+  `docs/roadmap.md`). Device admin is wanted by the owner but not built yet.
 - Keep it simple: no state management library, no database, no UI library, no abstractions
   for future features. Small readable files. Don't add tests unless asked.
 
@@ -52,12 +52,15 @@ iOS, no other users. Expo (React Native, TypeScript) app with a local Kotlin Exp
 ## Layout
 ```
 src/app/_layout.tsx      Stack, headers hidden, light status bar
-src/app/index.tsx        Home: Apps / Sites / Keywords tabs (redirects to onboarding if service off)
 src/app/onboarding.tsx   Service status, buttons for Accessibility settings and App info
-src/components/Button.tsx, Tabs.tsx
+src/app/(tabs)/_layout.tsx  Bottom tabs (expo-router/js-tabs), redirects to onboarding if service off
+src/app/(tabs)/index.tsx    Blocking: status, counts, adult filter + Private DNS steps, protection
+src/app/(tabs)/blocklist.tsx  Apps / Sites / Keywords lists
+src/app/(tabs)/settings.tsx   Service, privacy, version
+src/components/Button.tsx, Tabs.tsx, Card.tsx (Section, Card, Pill, StatusDot, text styles)
 src/components/AppList.tsx   App list with block toggles
 src/components/RuleList.tsx  Site or keyword list with an input to add one
-src/hooks/useOnActive.ts Re-check when the app returns to the foreground (AppState)
+src/hooks/useOnActive.ts Re-check on screen focus and when the app returns to the foreground
 src/utils/challenge.ts   askToRemove (confirm, then start the challenge), formatRemaining
 src/theme/colors.ts      The only colour file
 modules/blocker/
@@ -68,10 +71,12 @@ modules/blocker/
   android/src/main/res/values/strings.xml
   android/src/main/java/expo/modules/blocker/
     BlockerModule.kt     JS bridge: isServiceEnabled, openAccessibilitySettings, getApps,
-                         getRules, blockApp, addSite, addKeyword, requestUnblock,
-                         requestRemoveSite, requestRemoveKeyword
+                         getRules, getPrivateDns, openNetworkSettings, blockApp, addSite,
+                         addKeyword, enableAdultFilter, requestUnblock, requestRemoveSite,
+                         requestRemoveKeyword, requestDisableAdultFilter
     Rules.kt             SharedPreferences, rule keys, domain/keyword matching, protected packages
-    Screen.kt            Browser address-bar view IDs, protected-page detection
+    Screen.kt            Browser address-bar view IDs, protected-page and Private DNS page detection
+    AdultContent.kt      Built-in adult domains, TLDs and words; FAMILY_DNS hostname
     BlockerService.kt    AccessibilityService, foreground detection, screen reads, re-block timer
     BlockOverlay.kt      TYPE_ACCESSIBILITY_OVERLAY block screen (title, what, quote, Go home / Unlock)
     Quotes.kt            Block-screen quotes
@@ -90,7 +95,7 @@ Change `src/theme/colors.ts` and `Palette` in `Ui.kt` together.
 Block screen title: "This page has been blocked by you" (owner's wording).
 
 ## Key decisions (don't undo without a reason)
-- Rule keys: app = package name, `site:<domain>`, `keyword:<word>`, `guard`. Unlock times are
+- Rule keys: app = package name, `site:<domain>`, `keyword:<word>`, `adult`, `guard`. Unlock times are
   `unlock_until:<key>`. JS never sees keys; it passes package names, domains or keywords.
 - `guard` covers the package installer dialog showing "Focus Blocker" and Settings pages that
   show "Focus Blocker" plus "Use Focus Blocker" / "Force stop" / "Uninstall" /
@@ -103,6 +108,10 @@ Block screen title: "This page has been blocked by you" (owner's wording).
 - The challenge is a separate native Activity, not part of the overlay, because the
   keyboard is drawn below accessibility overlays. The overlay's "Unlock" and removing from
   the lists both open ChallengeActivity (modes `unlock` and `remove`) with a rule key.
+- Recents fix (PR #2, issue #1): `TYPE_WINDOWS_CHANGED` and non-switch window events schedule
+  a 250 ms resync from the active application window; `leftPackage` stops Close/Unlock from
+  re-triggering. The block screen has "Blocking is active", the app icon, "Why Blocked?" and
+  Close (was Go home).
 - Foreground detection: `TYPE_WINDOW_STATE_CHANGED`. An event counts if its class resolves
   to an Activity (`getActivityInfo`), its package is a locked app, or its package is watched
   (`Screen.isWatched`). The service's own overlay windows are ignored.
@@ -135,6 +144,18 @@ Block screen title: "This page has been blocked by you" (owner's wording).
 - `eas.json`: `development` (dev client, APK) and `preview` (standalone APK),
   `appVersionSource: local`.
 
+## Adult content filter (built, owner chose the recommended options)
+- Rule key `adult`, pref `adult_filter`. On is instant; off needs the challenge. Keeps `guard` on.
+- Browsers: built-in list in `AdultContent.kt` (domains + subdomains, adult TLDs, explicit
+  words in the address). The list is not shown or editable in the app.
+- Every app: the user sets Private DNS to `family.cloudflare-dns.com` once (steps on the
+  Blocking tab, option "a"). The app reads it with `LinkProperties.getPrivateDnsServerName()`
+  (API 28+, `ACCESS_NETWORK_STATE`). Once set, the block screen covers the Private DNS dialog
+  and the network settings reset page (`Screen.isDnsPage`, English text).
+- Not built: filling in the dialog automatically (option "b"), `WRITE_SECURE_SETTINGS` over
+  adb (option "c"), device admin (owner wants it, still to do).
+- Known gaps: VPN apps, Chrome "Use secure DNS" with a custom provider, page text/images.
+
 ## Kotlin safety checklist (each failed cloud build costs a free build)
 - Guard every API above 24 with `Build.VERSION.SDK_INT` (release builds run lintVital).
   `api-versions.xml` from the Android platform zip gives each API's `since` level.
@@ -157,22 +178,23 @@ small stubs for the expo-modules-core DSL (Module, ModuleDefinition, Name, Funct
 AsyncFunction, runOnQueue, Queues, appContext.reactContext/currentActivity), then
 `kotlinc -cp android.jar stubs/*.kt modules/blocker/android/src/main/java/expo/modules/blocker/*.kt`.
 
-## Status (as of 2026-12-24)
-- Version 1 is on GitHub (21 commits dated 14-30 Sep 2026 to fill the owner's contribution
-  graph, on top of the template's two December commits).
-- Version 2 adds site and keyword blocking, the new block screen with quotes, and the
-  `guard` protection. Pushed (with the owner's permission) as 22 commits dated 1-22 Oct
-  2026, filling the empty days 1, 2, 3, 5, 6, 16, 19, 20, 21, 22. The version pins, the EAS
-  project ID and `allowBackup: false` are 3 commits dated 24 Oct. Still-empty October days:
-  25-28.
-- The first EAS development build failed (worklets 0.15.0, see Stack). After pinning the
-  versions, the development build worked and is installed on the Pixel. Owner is testing it.
-- Checks passed for version 2: tsc, expo-doctor 20/20, JS bundle export, kotlinc 2.2.0 compile
-  against android-37 with Expo DSL stubs (0 errors, 1 deprecation warning that was already
-  there), every new Android API checked as available on API 24, `Rules.hostOf` run on the
-  JVM against 18 sample cases.
-- Not verified: Gradle/AAPT resource linking, the merged manifest, lintVital, and nothing has
-  run on the device yet.
-- Owner's next steps: approve a commit (and push), `npx eas-cli@latest login`,
-  `npx eas-cli@latest build --platform android --profile development`, install the APK,
-  enable the service, then go through `docs/testing.md`.
+## Status (as of 2026-12-25)
+- On GitHub: version 1 (Sep commits), version 2 (Oct 1-24 commits), and PR #2 (Recents fix
+  and block screen polish by Kiro Agent, merged 2026-12-24, not yet built or tested).
+- Adult content filter and the bottom-tab UI (Blocking / Blocklist / Settings): pushed (with
+  the owner's permission) as 12 commits dated 25-28 Oct 2026. Every October day now has a
+  contribution. Checks passed: tsc, expo-doctor 20/20, JS export, kotlinc 2.2.0 against
+  android-37 with stubs (0 errors), new APIs checked against api-versions.xml, AdultContent
+  matching on the JVM (14 cases).
+- The installed development build has the version 2 Kotlin only. The Recents fix and the adult
+  filter need a new EAS build. The new UI alone would load from `npx expo start`, but it calls
+  native functions the old build doesn't have, so build first.
+- Open, waiting on the owner:
+  - Bypass: the owner turned off the accessibility access from Settings > Security & privacy
+    (Safety Center, "can view and control your screen" / "Turn off"). `guard` doesn't cover
+    it yet. Needs the exact page text from the phone.
+  - Reels/Shorts blocking for YouTube and Instagram (owner asked for it). Plan: watch those
+    packages, match the player view ID, press Back and show the block screen, toggle on the
+    Blocking tab, off needs the challenge. Needs real view IDs from the phone.
+  - For both: owner to approve `sudo apt install adb` + USB debugging so `uiautomator dump`
+    can read the screens (look only for IDs/button text, delete the dumps), or send screenshots.
