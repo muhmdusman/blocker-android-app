@@ -19,8 +19,9 @@ export default function Onboarding() {
         <Text style={styles.body}>
           Focus Blocker uses an accessibility service to notice when you open an app, site or
           keyword you blocked, and covers it with a block screen. It checks which app is open
-          and reads only the address bar of supported browsers and Focus Blocker’s own
-          uninstall and Settings pages. It does not store, log or send anything it reads.
+          and reads only the address bar of supported browsers, Focus Blocker’s own
+          uninstall and Settings pages, and the Private DNS setting while the adult filter is
+          on. It does not store, log or send anything it reads.
         </Text>
 
         <View style={styles.status}>
