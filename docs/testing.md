@@ -33,8 +33,15 @@ There are no automated tests. Test by hand on the Pixel 7a with this checklist.
       and a quote. The quote doesn't change while the screen stays up.
 - [ ] Opening a blocked app from the launcher shows the full-screen block screen at once.
 - [ ] Opening it from Recents, a notification or a link also shows the block screen.
+- [ ] Recents bypass: open a blocked app (block screen shows), press Home, open Recents and
+      tap the app's card. The block screen is back within about half a second. Repeat after
+      Unlock (wait for the block to return) and after switching A > B > A in Recents.
+- [ ] Cold launch, Home then reopening from the launcher icon, and switching between a blocked
+      and an unblocked app from Recents all behave the same way. The unblocked app is never
+      covered and the launcher, Recents screen and notification shade are never covered.
 - [ ] Nothing behind the block screen reacts to taps.
-- [ ] **Go home** returns to the launcher and the block screen disappears.
+- [ ] **Close** returns to the launcher and the block screen disappears.
+- [ ] The block screen shows "Blocking is active", the blocked name (with the app icon for apps), and **Why Blocked?** expands and collapses its text.
 - [ ] The home gesture works while the block screen is visible.
 - [ ] Pulling down the notification shade and closing it doesn't uncover the app.
 - [ ] Turning the screen off and on shows the lock screen normally, not the block screen.
@@ -52,6 +59,8 @@ Test in Chrome first, then in any other browser you use.
       (Chrome Custom Tab), shows the block screen.
 - [ ] With the keyword `shorts` blocked, a Google search for "shorts" and a page with
       "shorts" in its address show the block screen.
+- [ ] Blocked site, then Home, then Recents back to the browser: the block screen returns. If
+      the browser is on an unblocked page, no block screen shows.
 - [ ] Unlock on a site or keyword returns to the browser and the page stays usable for 10
       minutes, then the block screen comes back.
 - [ ] Browsing other sites shows no block screen and doesn't feel slower.
@@ -117,7 +126,7 @@ still on (`dumpsys accessibility` above) and turn it on again if it isn't.
 ## Known limits of this version
 
 - Audio from a blocked app (for example a video) can keep playing under the block screen until
-  you tap **Go home**.
+  you tap **Close**.
 - Changing the phone's clock changes unlock and cooldown times.
 - Safe mode, `adb uninstall` and a factory reset still remove the block. This is on purpose:
   you can't lock yourself out for good.

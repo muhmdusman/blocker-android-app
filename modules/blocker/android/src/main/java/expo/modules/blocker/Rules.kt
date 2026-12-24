@@ -24,8 +24,8 @@ internal object Rules {
   const val GUARD = "guard"
   const val MIN_KEYWORD_LENGTH = 3
 
-  private const val SITE = "site:"
-  private const val KEYWORD = "keyword:"
+  const val SITE = "site:"
+  const val KEYWORD = "keyword:"
 
   private const val PREFS = "focus_blocker_rules"
   private const val KEY_BLOCKED = "blocked_packages"

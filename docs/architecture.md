@@ -29,7 +29,7 @@ modules/blocker/          Local Expo module (Android only)
       Rules.kt            SharedPreferences: block lists, unlock times, cooldown, protected apps
       Screen.kt           What is read from the screen: browser address bars, protected pages
       BlockerService.kt   Accessibility service: detects what is in front, shows the overlay
-      BlockOverlay.kt     Full-screen block screen (quote, Go home / Unlock)
+      BlockOverlay.kt     Full-screen block screen (quote, Close / Unlock)
       Quotes.kt           Quotes for the block screen
       ChallengeActivity.kt  The 120-character typing challenge
       Ui.kt               Colours (same as colors.ts) and small view helpers
@@ -80,6 +80,14 @@ Every rule has one key, used for its unlock time and passed to the challenge:
    when the package is a locked app, or when the package is one of the apps in `Screen.kt`
    (browsers, Settings, package installer). Keyboard, notification shade and the service's
    own overlay are ignored.
+   Resuming an app from Recents may send no activity event for it (the launcher and System UI
+   are protected, so the service would still think the launcher is in front). The service
+   therefore also listens to `TYPE_WINDOWS_CHANGED` and to window events it ignores. After
+   250 ms without new events it reads the active `TYPE_APPLICATION` window from
+   `getWindows()`. If that app differs from the one it knows, it becomes the foreground app,
+   the screen is read again (browsers) and the rules are checked. Nothing happens when the
+   app is the same, so showing the block screen can't start a loop. An app left through Go
+   home or Unlock is ignored until another app is seen.
 3. For a blocked app, nothing on screen is read. The package name is enough.
 4. For the apps in `Screen.kt`, the service reads the screen right away and then at most every
    300 ms while the content changes. It reads only the app's own windows
@@ -99,7 +107,7 @@ Every rule has one key, used for its unlock time and passed to the challenge:
    that covers the whole screen and takes all touches. It shows "This page has been blocked by
    you", what was blocked and a random quote. Accessibility overlays don't need the "display
    over other apps" permission.
-6. **Go home** hides the overlay and runs the Home global action.
+6. **Close** (goes home) hides the overlay and runs the Home global action.
 7. **Unlock** opens `ChallengeActivity` for that rule. The challenge is a normal activity
    because the keyboard is drawn below accessibility overlays, so typing into the overlay
    itself would not work. Both buttons first make the service forget the current app, so a

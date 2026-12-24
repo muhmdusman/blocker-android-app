@@ -36,6 +36,7 @@ export function AppList({ apps, header, onChange }: Props) {
       renderItem={({ item }) => (
         <Pressable
           accessibilityRole="switch"
+          accessibilityLabel={item.label}
           accessibilityState={{ checked: item.blocked }}
           onPress={() =>
             item.blocked

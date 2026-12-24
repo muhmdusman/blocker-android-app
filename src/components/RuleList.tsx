@@ -77,6 +77,7 @@ export function RuleList({ kind, items, header, onAdded }: Props) {
             autoCorrect={false}
             keyboardType={kind === 'sites' ? 'url' : 'default'}
             returnKeyType="done"
+            accessibilityLabel={strings.placeholder}
             style={styles.input}
           />
           {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -87,6 +88,7 @@ export function RuleList({ kind, items, header, onAdded }: Props) {
       renderItem={({ item }) => (
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={`Unblock ${item}`}
           accessibilityHint="Opens the typing challenge to unblock it"
           onPress={() => remove(item)}
           style={({ pressed }) => [styles.row, pressed && styles.pressed]}
