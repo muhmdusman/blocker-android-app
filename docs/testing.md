@@ -40,7 +40,8 @@ There are no automated tests. Test by hand on the Pixel 7a with this checklist.
       and an unblocked app from Recents all behave the same way. The unblocked app is never
       covered and the launcher, Recents screen and notification shade are never covered.
 - [ ] Nothing behind the block screen reacts to taps.
-- [ ] **Go home** returns to the launcher and the block screen disappears.
+- [ ] **Close** returns to the launcher and the block screen disappears.
+- [ ] The block screen shows "Blocking is active", the blocked name (with the app icon for apps), and **Why Blocked?** expands and collapses its text.
 - [ ] The home gesture works while the block screen is visible.
 - [ ] Pulling down the notification shade and closing it doesn't uncover the app.
 - [ ] Turning the screen off and on shows the lock screen normally, not the block screen.
@@ -125,7 +126,7 @@ still on (`dumpsys accessibility` above) and turn it on again if it isn't.
 ## Known limits of this version
 
 - Audio from a blocked app (for example a video) can keep playing under the block screen until
-  you tap **Go home**.
+  you tap **Close**.
 - Changing the phone's clock changes unlock and cooldown times.
 - Safe mode, `adb uninstall` and a factory reset still remove the block. This is on purpose:
   you can't lock yourself out for good.

@@ -29,7 +29,7 @@ modules/blocker/          Local Expo module (Android only)
       Rules.kt            SharedPreferences: block lists, unlock times, cooldown, protected apps
       Screen.kt           What is read from the screen: browser address bars, protected pages
       BlockerService.kt   Accessibility service: detects what is in front, shows the overlay
-      BlockOverlay.kt     Full-screen block screen (quote, Go home / Unlock)
+      BlockOverlay.kt     Full-screen block screen (quote, Close / Unlock)
       Quotes.kt           Quotes for the block screen
       ChallengeActivity.kt  The 120-character typing challenge
       Ui.kt               Colours (same as colors.ts) and small view helpers
@@ -107,7 +107,7 @@ Every rule has one key, used for its unlock time and passed to the challenge:
    that covers the whole screen and takes all touches. It shows "This page has been blocked by
    you", what was blocked and a random quote. Accessibility overlays don't need the "display
    over other apps" permission.
-6. **Go home** hides the overlay and runs the Home global action.
+6. **Close** (goes home) hides the overlay and runs the Home global action.
 7. **Unlock** opens `ChallengeActivity` for that rule. The challenge is a normal activity
    because the keyboard is drawn below accessibility overlays, so typing into the overlay
    itself would not work. Both buttons first make the service forget the current app, so a

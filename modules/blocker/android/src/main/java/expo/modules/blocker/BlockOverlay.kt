@@ -2,8 +2,10 @@ package expo.modules.blocker
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -12,6 +14,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -31,8 +34,11 @@ internal class BlockOverlay(
 
   private var root: View? = null
   private var blockedKey: String? = null
+  private lateinit var iconView: ImageView
   private lateinit var kindView: TextView
   private lateinit var nameView: TextView
+  private lateinit var whyHeader: TextView
+  private lateinit var whyBody: TextView
   private lateinit var quoteView: TextView
   private lateinit var authorView: TextView
   private lateinit var unlockButton: TextView
@@ -59,6 +65,11 @@ internal class BlockOverlay(
     blockedKey = key
     kindView.text = Rules.kind(key)
     nameView.text = Rules.describe(service, key)
+    val icon = appIcon(key)
+    iconView.setImageDrawable(icon)
+    iconView.visibility = if (icon == null) View.GONE else View.VISIBLE
+    whyBody.text = reason(key)
+    setWhyExpanded(false)
     val quote = Quotes.random()
     quoteView.text = "\u201C${quote.text}\u201D"
     authorView.text = quote.author?.let { "\u2014 $it" } ?: ""
@@ -77,6 +88,31 @@ internal class BlockOverlay(
     } catch (e: RuntimeException) {
       // Already removed.
     }
+  }
+
+  /** The launcher icon for an app rule, or null for sites, keywords, the guard or a missing app. */
+  private fun appIcon(key: String): Drawable? {
+    if (key == Rules.GUARD || key.startsWith(Rules.SITE) || key.startsWith(Rules.KEYWORD)) return null
+    return try {
+      service.packageManager.getApplicationIcon(key)
+    } catch (e: PackageManager.NameNotFoundException) {
+      null
+    }
+  }
+
+  private fun reason(key: String): String = when {
+    key == Rules.GUARD ->
+      "You set this up. Focus Blocker covers its own settings while anything else is blocked, so it can't be switched off in a weak moment."
+    key.startsWith(Rules.SITE) ->
+      "You added this site to your block list. Its address and subdomains are blocked in supported browsers."
+    key.startsWith(Rules.KEYWORD) ->
+      "You added this keyword to your block list. Any browser address containing it is blocked."
+    else -> "You added this app to your block list."
+  }
+
+  private fun setWhyExpanded(expanded: Boolean) {
+    whyBody.visibility = if (expanded) View.VISIBLE else View.GONE
+    whyHeader.text = if (expanded) "Why Blocked?  \u25B2" else "Why Blocked?  \u25BC"
   }
 
   /** Shows the cooldown on the Unlock button. Returns true while a cooldown is running. */
@@ -104,12 +140,32 @@ internal class BlockOverlay(
     }
     fun centered(view: TextView) = view.apply { gravity = Gravity.CENTER }
 
-    add(centered(service.label("This page has been blocked by you", 28f, Palette.text, bold = true)), 0)
+    add(centered(service.label("Blocking is active", 15f, Palette.accent, bold = true)), 0)
+    add(centered(service.label("This page has been blocked by you", 28f, Palette.text, bold = true)), 8)
 
+    iconView = ImageView(service)
+    column.addView(
+      iconView,
+      LinearLayout.LayoutParams(service.dp(64), service.dp(64)).apply {
+        topMargin = service.dp(24)
+        gravity = Gravity.CENTER_HORIZONTAL
+      }
+    )
     kindView = centered(service.label("", 15f, Palette.textSecondary))
     add(kindView, 16)
     nameView = centered(service.label("", 20f, Palette.accent, bold = true))
     add(nameView, 4)
+
+    whyHeader = centered(service.label("", 16f, Palette.text, bold = true)).apply {
+      minHeight = service.dp(48)
+      gravity = Gravity.CENTER
+      isClickable = true
+      isFocusable = true
+      setOnClickListener { setWhyExpanded(whyBody.visibility != View.VISIBLE) }
+    }
+    add(whyHeader, 16)
+    whyBody = centered(service.label("", 15f, Palette.textSecondary))
+    add(whyBody, 0)
 
     val quoteCard = LinearLayout(service).apply {
       orientation = LinearLayout.VERTICAL
@@ -126,9 +182,9 @@ internal class BlockOverlay(
 
     add(
       centered(service.label("Unlocking takes a 90-second typing challenge.", 15f, Palette.textSecondary)),
-      32
+      24
     )
-    add(service.button("Go home", primary = true) { onGoHome() }, 16)
+    add(service.button("Close", primary = true) { onGoHome() }, 16)
     unlockButton = service.button("Unlock", primary = false) {
       blockedKey?.let(onUnlock)
     }
