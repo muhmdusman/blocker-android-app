@@ -32,12 +32,19 @@ class BlockerService : AccessibilityService() {
 
     // Content changes come many times a second. Read the screen at most this often.
     private const val SCAN_DELAY_MS = 300L
+
+    // Window changes come in bursts (Recents animation). Resync once, after they settle.
+    private const val RESYNC_DELAY_MS = 250L
   }
 
   private val handler = Handler(Looper.getMainLooper())
   private val activityCache = HashMap<String, Boolean>()
   private var protectedPackages: Set<String> = emptySet()
   private var foregroundPackage: String? = null
+
+  // The app left through Go home or Unlock. Resync ignores it until another app is seen, so
+  // the window that is still closing can't bring the block screen back.
+  private var leftPackage: String? = null
   private var appName = ""
   private var overlay: BlockOverlay? = null
   private var receiverRegistered = false
@@ -48,6 +55,8 @@ class BlockerService : AccessibilityService() {
   private var scanPending = false
 
   private val recheck = Runnable { evaluate() }
+
+  private val resync = Runnable { syncForeground() }
 
   private val scan = Runnable {
     scanPending = false
@@ -85,6 +94,11 @@ class BlockerService : AccessibilityService() {
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
     if (event == null) return
+    // Window list changes carry no package. They fire when an app is resumed from Recents.
+    if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+      scheduleResync()
+      return
+    }
     val pkg = event.packageName?.toString() ?: return
     when (event.eventType) {
       AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> onWindowChanged(pkg, event.className?.toString())
@@ -114,19 +128,62 @@ class BlockerService : AccessibilityService() {
     val isSwitch = (cls != null && isActivity(pkg, cls)) ||
       watched ||
       (!isOwnPackage && isAppLocked(pkg))
-    if (!isSwitch) return
-
-    if (pkg != foregroundPackage) {
-      protectedPackages = Rules.protectedPackages(this)
-      screenMatches = emptyList()
+    if (!isSwitch) {
+      // Resuming from Recents may send only a non-activity window event for the app.
+      scheduleResync()
+      return
     }
-    foregroundPackage = pkg
+
+    leftPackage = null
+    setForeground(pkg)
     if (watched) {
       scanScreen()
       // The new window's content is often not ready yet; read it again shortly.
       scheduleScan()
     }
     evaluate()
+  }
+
+  private fun setForeground(pkg: String) {
+    if (pkg != foregroundPackage) {
+      protectedPackages = Rules.protectedPackages(this)
+      screenMatches = emptyList()
+    }
+    foregroundPackage = pkg
+  }
+
+  private fun scheduleResync() {
+    handler.removeCallbacks(resync)
+    handler.postDelayed(resync, RESYNC_DELAY_MS)
+  }
+
+  /**
+   * Finds the app that is really in front from the window list. Resuming an app from Recents
+   * may not send an activity window event, which would leave [foregroundPackage] on the
+   * launcher. Only acts when the app changed, so the overlay appearing can't cause a loop.
+   */
+  private fun syncForeground() {
+    val pkg = activeAppPackage() ?: return
+    if (pkg == foregroundPackage || pkg == leftPackage) return
+    leftPackage = null
+    setForeground(pkg)
+    if (Screen.isWatched(pkg)) {
+      scanScreen()
+      scheduleScan()
+    }
+    evaluate()
+  }
+
+  // Package of the active (or else focused) application window. The block screen and the
+  // keyboard are other window types, so they are never returned.
+  private fun activeAppPackage(): String? {
+    val apps = try {
+      windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+    } catch (e: RuntimeException) {
+      return null
+    }
+    val top = apps.firstOrNull { it.isActive } ?: apps.firstOrNull { it.isFocused } ?: return null
+    return top.root?.packageName?.toString()
   }
 
   private fun scheduleScan() {
@@ -214,7 +271,9 @@ class BlockerService : AccessibilityService() {
   // event can't show the block screen again over the launcher or the challenge.
   private fun leaveForegroundApp() {
     handler.removeCallbacks(scan)
+    handler.removeCallbacks(resync)
     scanPending = false
+    leftPackage = foregroundPackage
     foregroundPackage = null
     screenMatches = emptyList()
   }

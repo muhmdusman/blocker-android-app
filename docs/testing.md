@@ -33,6 +33,12 @@ There are no automated tests. Test by hand on the Pixel 7a with this checklist.
       and a quote. The quote doesn't change while the screen stays up.
 - [ ] Opening a blocked app from the launcher shows the full-screen block screen at once.
 - [ ] Opening it from Recents, a notification or a link also shows the block screen.
+- [ ] Recents bypass: open a blocked app (block screen shows), press Home, open Recents and
+      tap the app's card. The block screen is back within about half a second. Repeat after
+      Unlock (wait for the block to return) and after switching A > B > A in Recents.
+- [ ] Cold launch, Home then reopening from the launcher icon, and switching between a blocked
+      and an unblocked app from Recents all behave the same way. The unblocked app is never
+      covered and the launcher, Recents screen and notification shade are never covered.
 - [ ] Nothing behind the block screen reacts to taps.
 - [ ] **Go home** returns to the launcher and the block screen disappears.
 - [ ] The home gesture works while the block screen is visible.
@@ -52,6 +58,8 @@ Test in Chrome first, then in any other browser you use.
       (Chrome Custom Tab), shows the block screen.
 - [ ] With the keyword `shorts` blocked, a Google search for "shorts" and a page with
       "shorts" in its address show the block screen.
+- [ ] Blocked site, then Home, then Recents back to the browser: the block screen returns. If
+      the browser is on an unblocked page, no block screen shows.
 - [ ] Unlock on a site or keyword returns to the browser and the page stays usable for 10
       minutes, then the block screen comes back.
 - [ ] Browsing other sites shows no block screen and doesn't feel slower.
